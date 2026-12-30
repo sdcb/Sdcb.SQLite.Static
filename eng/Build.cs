@@ -162,6 +162,11 @@ static void Test(string rid)
     string root = musl && !arm ? "/work" : Directory.GetCurrentDirectory();
     List<string> publish = ["publish", "tests", "-c", "Release", "-r", rid, "-o", output,
         $"-p:RestorePackagesPath={root}/artifacts/packages/{key}"];
+    if (windows)
+    {
+        ConfigureMsvc(rid);
+        publish.Add("-p:IlcUseEnvironmentalTools=true");
+    }
     if (arm)
     {
         Run("sudo", "apt-get", "update", "-qq");
@@ -183,7 +188,6 @@ static void Test(string rid)
         Run("dotnet", publish.ToArray());
     }
 
-    if (windows) ConfigureMsvc(rid);
     string deps = windows ? Capture("dumpbin", "/dependents", Path.GetRelativePath(".", app))
         : rid.StartsWith("osx-") ? Capture("otool", "-L", Path.GetRelativePath(".", app)) : Capture("readelf", "-d", app);
     Console.WriteLine(deps);
@@ -229,7 +233,12 @@ static void ConfigureMsvc(string rid)
         if (pair.Length == 2 && pair[0].ToUpperInvariant() is "PATH" or "INCLUDE" or "LIB" or "LIBPATH")
         {
             if (pair[0].Equals("PATH", StringComparison.OrdinalIgnoreCase))
-                pair[1] += ";" + Environment.GetEnvironmentVariable("PATH");
+            {
+                // Preserve the current SDK host ahead of any x86 tools added by Visual Studio.
+                var dotnet = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH")
+                    ?? Capture("where.exe", "dotnet.exe").Split('\n')[0].Trim();
+                pair[1] = Path.GetDirectoryName(dotnet) + ";" + pair[1];
+            }
             Environment.SetEnvironmentVariable(pair[0], pair[1]);
         }
     }
