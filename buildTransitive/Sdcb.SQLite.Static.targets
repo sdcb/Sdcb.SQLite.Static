@@ -1,0 +1,14 @@
+<Project>
+  <PropertyGroup Condition="'$(PublishAot)' == 'true' and '$(RuntimeIdentifier)' != ''">
+    <_SdcbSQLiteFile>libsqlite3.a</_SdcbSQLiteFile>
+    <_SdcbSQLiteFile Condition="$(RuntimeIdentifier.StartsWith('win-'))">sqlite3.lib</_SdcbSQLiteFile>
+    <_SdcbSQLitePath>$(MSBuildThisFileDirectory)../archives/$(RuntimeIdentifier)/$(_SdcbSQLiteFile)</_SdcbSQLitePath>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(_SdcbSQLitePath)' != ''">
+    <DirectPInvoke Include="sqlite3" />
+    <NativeLibrary Include="$(_SdcbSQLitePath)" />
+  </ItemGroup>
+  <Target Name="CheckSdcbSQLiteArchive" BeforeTargets="IlcCompile" Condition="'$(_SdcbSQLitePath)' != ''">
+    <Error Condition="!Exists('$(_SdcbSQLitePath)')" Text="Sdcb.SQLite.Static has no archive for $(RuntimeIdentifier)." />
+  </Target>
+</Project>

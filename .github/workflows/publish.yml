@@ -1,0 +1,55 @@
+name: Publish to NuGet
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful Build and test run ID for the current main commit
+        required: true
+        type: string
+      nuget_user:
+        description: NuGet.org login name of the Trusted Publishing policy creator
+        required: true
+        type: string
+        default: sdcb
+permissions: {}
+concurrency: nuget-production
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    environment: nuget
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    steps:
+      - name: Require a successful main push for this exact commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" |
+            jq -e --arg sha "$GITHUB_SHA" '
+              .path == ".github/workflows/build.yml" and .event == "push" and
+              .head_branch == "main" and .head_sha == $sha and .conclusion == "success"'
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.run_id }}
+          path: package
+      - name: Check package identity
+        run: |
+          shopt -s nullglob
+          files=(package/*.nupkg)
+          [[ ${#files[@]} == 1 && ${files[0]} == package/Sdcb.SQLite.Static.*.nupkg ]]
+          sha256sum "${files[0]}"
+      - uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        id: login
+        with:
+          user: ${{ inputs.nuget_user }}
+      - name: Publish the tested package
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: dotnet nuget push package/*.nupkg --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY"

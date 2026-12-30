@@ -1,0 +1,59 @@
+{
+  "include": [
+    {
+      "rid": "win-x64",
+      "os": "windows-2025",
+      "arch": "x64"
+    },
+    {
+      "rid": "win-x86",
+      "os": "windows-2025",
+      "arch": "x86"
+    },
+    {
+      "rid": "win-arm64",
+      "os": "windows-11-arm",
+      "arch": "arm64"
+    },
+    {
+      "rid": "osx-x64",
+      "os": "macos-15-intel",
+      "arch": "x64"
+    },
+    {
+      "rid": "osx-arm64",
+      "os": "macos-15",
+      "arch": "arm64"
+    },
+    {
+      "rid": "linux-x64",
+      "os": "ubuntu-24.04",
+      "arch": "x64"
+    },
+    {
+      "rid": "linux-arm64",
+      "os": "ubuntu-24.04-arm",
+      "arch": "arm64"
+    },
+    {
+      "rid": "linux-arm",
+      "os": "ubuntu-24.04",
+      "arch": "arm"
+    },
+    {
+      "rid": "linux-musl-x64",
+      "os": "ubuntu-24.04",
+      "arch": "x64"
+    },
+    {
+      "rid": "linux-musl-arm64",
+      "os": "ubuntu-24.04-arm",
+      "arch": "arm64"
+    },
+    {
+      "rid": "linux-musl-arm",
+      "os": "ubuntu-24.04",
+      "arch": "arm"
+    }
+  ]
+}
