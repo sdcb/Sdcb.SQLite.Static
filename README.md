@@ -2,18 +2,18 @@
 
 [![Build and test](https://github.com/sdcb/Sdcb.SQLite.Static/actions/workflows/build.yml/badge.svg)](https://github.com/sdcb/Sdcb.SQLite.Static/actions/workflows/build.yml)
 
-Link SQLite 3.54.1 into a .NET NativeAOT executable. The resulting app needs no separate SQLite DLL, shared object, or dylib. The package supplies native archives and MSBuild integration. Choose your own managed database API.
+Link SQLite 3.55.0 into a .NET NativeAOT executable. The resulting app needs no separate SQLite DLL, shared object, or dylib. The package supplies native archives and MSBuild integration. Choose your own managed database API.
 
 ## Try it with Microsoft.Data.Sqlite
 
-Use a .NET 10 console project with the [NativeAOT prerequisites](https://learn.microsoft.com/dotnet/core/deploying/native-aot/). Before the first release, download the `package` artifact from a successful workflow and add the extracted directory as a local NuGet source.
+Use a .NET 10 console project with the [NativeAOT prerequisites](https://learn.microsoft.com/dotnet/core/deploying/native-aot/). Install [Sdcb.SQLite.Static from NuGet](https://www.nuget.org/packages/Sdcb.SQLite.Static) alongside the provider packages shown below.
 
 ```xml
 <PropertyGroup>
   <PublishAot>true</PublishAot>
 </PropertyGroup>
 <ItemGroup>
-  <PackageReference Include="Sdcb.SQLite.Static" Version="3.54.1" />
+  <PackageReference Include="Sdcb.SQLite.Static" Version="3.55.0" />
   <PackageReference Include="Microsoft.Data.Sqlite.Core" Version="10.0.16" />
   <PackageReference Include="SQLitePCLRaw.provider.sqlite3" Version="3.0.5" />
 </ItemGroup>

@@ -1,9 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <Version>3.54.1</Version>
+    <Version>3.55.0</Version>
     <SQLiteYear>2026</SQLiteYear>
-    <SQLiteSha256>0a9c8e34352dad46006aa82836d5383bff9dc6bc9ce5a60553c05aa30e6ad1f9</SQLiteSha256>
+    <SQLiteSha256>c3408626159420e3096ff78825648787eb92e3e1250ecbae1ea096cfeb1fd782</SQLiteSha256>
     <Authors>sdcb</Authors>
     <Description>Statically link SQLite into .NET NativeAOT apps on Windows, Linux (glibc and musl) and macOS. Use with SQLitePCLRaw.provider.sqlite3 or direct P/Invoke.</Description>
     <RepositoryUrl>https://github.com/sdcb/Sdcb.SQLite.Static</RepositoryUrl>
