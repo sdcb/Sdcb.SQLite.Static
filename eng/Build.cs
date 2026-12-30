@@ -75,6 +75,7 @@ static async Task BuildNative(string rid)
 
     if (rid.StartsWith("win-"))
     {
+        ConfigureMsvc(rid);
         Compile("cl", ["/nologo", "/c", "/O2", "/MT", "/Gy", "/Gw", "/utf-8",
             .. defines.Select(d => "/D" + d), "sqlite3.c"]);
         Compile("lib", "/nologo", "/OUT:sqlite3.lib", "sqlite3.obj");
@@ -182,6 +183,7 @@ static void Test(string rid)
         Run("dotnet", publish.ToArray());
     }
 
+    if (windows) ConfigureMsvc(rid);
     string deps = windows ? Capture("dumpbin", "/dependents", Path.GetRelativePath(".", app))
         : rid.StartsWith("osx-") ? Capture("otool", "-L", Path.GetRelativePath(".", app)) : Capture("readelf", "-d", app);
     Console.WriteLine(deps);
@@ -195,6 +197,42 @@ static void Test(string rid)
             Path.GetFullPath(output) + ":/app:ro", "debian:bookworm-slim", "/app/Smoke");
     else
         Run(app);
+}
+
+// Keep the SDK on its host architecture, even when targeting 32-bit Windows.
+static void ConfigureMsvc(string rid)
+{
+    string arch = rid["win-".Length..];
+    if (Environment.GetEnvironmentVariable("VSCMD_ARG_TGT_ARCH") == arch) return;
+
+    string vswhere = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+        @"Microsoft Visual Studio\Installer\vswhere.exe");
+    string component = "Microsoft.VisualStudio.Component.VC.Tools." + (arch == "arm64" ? "ARM64" : "x86.x64");
+    string vs = Capture(vswhere, "-latest", "-products", "*", "-requires", component, "-property", "installationPath").Trim();
+    if (vs.Length == 0) throw new InvalidOperationException($"Install the MSVC tools for {arch}.");
+
+    string host = System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant();
+    string tools = Path.Combine(vs, "Common7", "Tools");
+    var cmd = new ProcessStartInfo("cmd.exe",
+        $"/d /c call VsDevCmd.bat -no_logo -host_arch={host} -arch={arch} && set")
+        { WorkingDirectory = tools, RedirectStandardOutput = true };
+    // Long developer PATHs can exceed cmd.exe's expansion limit inside VsDevCmd.
+    string system = Environment.SystemDirectory;
+    cmd.Environment["PATH"] = $"{system};{system}\\Wbem;{system}\\WindowsPowerShell\\v1.0;{Path.GetDirectoryName(system)}";
+    using var process = Process.Start(cmd)!;
+    string output = process.StandardOutput.ReadToEnd();
+    process.WaitForExit();
+    if (process.ExitCode != 0) throw new InvalidOperationException($"VsDevCmd failed for {arch}.");
+    foreach (string line in output.Split('\n'))
+    {
+        var pair = line.TrimEnd('\r').Split('=', 2);
+        if (pair.Length == 2 && pair[0].ToUpperInvariant() is "PATH" or "INCLUDE" or "LIB" or "LIBPATH")
+        {
+            if (pair[0].Equals("PATH", StringComparison.OrdinalIgnoreCase))
+                pair[1] += ";" + Environment.GetEnvironmentVariable("PATH");
+            Environment.SetEnvironmentVariable(pair[0], pair[1]);
+        }
+    }
 }
 
 static void Run(string tool, params string[] arguments) => Execute(tool, arguments);

@@ -12,7 +12,7 @@ jobs:
     outputs:
       targets: ${{ steps.targets.outputs.json }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - id: targets
         run: echo "json=$(jq -c . eng/matrix.json)" >> "$GITHUB_OUTPUT"
   native:
@@ -23,14 +23,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
-      - if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: ${{ matrix.arch }}
       - if: matrix.arch == 'arm'
         uses: docker/setup-qemu-action@v4
         with:
@@ -47,8 +43,8 @@ jobs:
     needs: native
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
       - uses: actions/download-artifact@v8
@@ -69,18 +65,14 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
       - uses: actions/download-artifact@v8
         with:
           name: package
           path: artifacts/package
-      - if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: ${{ matrix.arch }}
       - if: matrix.arch == 'arm'
         uses: docker/setup-qemu-action@v4
         with:

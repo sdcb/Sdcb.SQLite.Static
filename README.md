@@ -52,7 +52,7 @@ Static SQLite does not automatically make the entire application static. For a m
 
 [eng/Build.cs](eng/Build.cs) verifies the SHA-256 of the official SQLite amalgamation before compilation. Builds enable thread safety, FTS5, RTree, column metadata, DBSTAT, math functions, STAT4, session and pre-update hooks. CI verifies each archive in the NuGet package, publishes a consumer for every RID, inspects native dependencies, then checks callbacks, FTS5, RTree, file persistence and integrity.
 
-Run the single-file build driver from the repository root with the .NET 10 SDK. It uses only the .NET standard library. Choose a matching MSVC developer shell on Windows, Xcode tools on macOS or Docker on Linux.
+Run the single-file build driver from the repository root with the .NET 10 SDK. It uses only the .NET standard library. Install the matching MSVC tools on Windows, Xcode tools on macOS or Docker on Linux.
 
 ```sh
 dotnet eng/Build.cs native win-x64
