@@ -52,6 +52,8 @@ jobs:
           pattern: native-*
           path: artifacts/download
       - run: dotnet eng/Build.cs pack --from-ci
+      - name: Test release validation against the packed artifact
+        run: dotnet eng/Release.cs self-test "$GITHUB_SHA"
       - uses: actions/upload-artifact@v7
         with:
           name: package

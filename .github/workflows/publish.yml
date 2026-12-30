@@ -1,55 +1,121 @@
 name: Publish to NuGet
 on:
+  push:
+    tags: ['v*']
   workflow_dispatch:
-    inputs:
-      run_id:
-        description: Successful Build and test run ID for the current main commit
-        required: true
-        type: string
-      nuget_user:
-        description: NuGet.org login name of the Trusted Publishing policy creator
-        required: true
-        type: string
-        default: sdcb
+
 permissions: {}
-concurrency: nuget-production
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
+  verify:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      published: ${{ steps.prepare.outputs.published }}
+      hash: ${{ steps.prepare.outputs.hash }}
+      artifact: ${{ steps.stage.outputs.artifact-id }}
+    steps:
+      - name: Require an existing release tag and a successful main build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          [[ "$GITHUB_REF_TYPE" == tag && "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+            echo "::error::Select an existing vX.Y.Z tag, not a branch."; exit 1
+          }
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)" == "$GITHUB_SHA" ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/runs?branch=main&event=push&status=success&head_sha=$GITHUB_SHA" |
+            jq -e --arg sha "$GITHUB_SHA" 'any(.workflow_runs[]; .head_sha == $sha and .conclusion == "success")'
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Validate the exact CI artifact and package
+        id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          dotnet eng/Release.cs prepare "$GITHUB_REF_NAME" "$GITHUB_SHA"
+          cd artifacts/release
+          sha256sum -c ./*.sha256
+          echo "hash=$(cut -d ' ' -f1 ./*.sha256)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        id: stage
+        with:
+          name: verified-${{ github.run_attempt }}
+          path: artifacts/release/*
+          if-no-files-found: error
+          retention-days: 7
+
   publish:
-    if: github.ref == 'refs/heads/main'
+    needs: verify
     environment: nuget
     runs-on: ubuntu-latest
     permissions:
-      actions: read
-      contents: read
+      contents: write
       id-token: write
+      actions: read
+    env:
+      TAG: ${{ github.ref_name }}
+      PUBLISHED: ${{ needs.verify.outputs.published }}
+      EXPECTED: ${{ needs.verify.outputs.hash }}
     steps:
-      - name: Require a successful main push for this exact commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ inputs.run_id }}
-        run: |
-          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" |
-            jq -e --arg sha "$GITHUB_SHA" '
-              .path == ".github/workflows/build.yml" and .event == "push" and
-              .head_branch == "main" and .head_sha == $sha and .conclusion == "success"'
       - uses: actions/download-artifact@v8
         with:
-          name: package
-          github-token: ${{ github.token }}
-          run-id: ${{ inputs.run_id }}
+          artifact-ids: ${{ needs.verify.outputs.artifact }}
+          merge-multiple: true
           path: package
-      - name: Check package identity
+      - name: Recheck tag and bytes before requesting credentials
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          shopt -s nullglob
-          files=(package/*.nupkg)
-          [[ ${#files[@]} == 1 && ${files[0]} == package/Sdcb.SQLite.Static.*.nupkg ]]
-          sha256sum "${files[0]}"
+          [[ "$PUBLISHED" == true || "$PUBLISHED" == false ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)" == "$GITHUB_SHA" ]]
+          cd package
+          file="Sdcb.SQLite.Static.${TAG#v}.nupkg"
+          printf '%s  %s\n' "$EXPECTED" "$file" | cmp - "$file.sha256"
+          sha256sum --check "$file.sha256"
+          echo "FILE=$file" >> "$GITHUB_ENV"
       - uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        if: needs.verify.outputs.published == 'false'
         id: login
         with:
-          user: ${{ inputs.nuget_user }}
+          user: ${{ vars.NUGET_USER || 'sdcb' }}
       - name: Publish the tested package
+        if: needs.verify.outputs.published == 'false'
         env:
           NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
-        run: dotnet nuget push package/*.nupkg --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY"
+        run: |
+          dotnet nuget push "package/$FILE" --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY"
+      - name: Create or complete GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd package
+          [[ "$(gh api "repos/$GH_REPO/commits/refs/tags/$TAG" --jq .sha)" == "$GITHUB_SHA" ]]
+          if ! gh release view "$TAG" --json id >/dev/null 2>&1; then
+            gh release create "$TAG" --verify-tag --title "$TAG" --generate-notes "$FILE" "$FILE.sha256"
+          else
+            # A prior attempt may have created the draft and uploaded only one asset.
+            gh release view "$TAG" --json assets,isDraft > state.json
+            for asset in "$FILE" "$FILE.sha256"; do
+              if jq -e --arg asset "$asset" 'any(.assets[]; .name == $asset)' state.json >/dev/null; then
+                gh release download "$TAG" --pattern "$asset" --dir existing
+                cmp "$asset" "existing/$asset"
+              else
+                gh release upload "$TAG" "$asset"
+              fi
+            done
+            if jq -e '.isDraft' state.json >/dev/null; then
+              gh release edit "$TAG" --draft=false
+            fi
+          fi

@@ -1,9 +1,11 @@
+using System.Xml.Linq;
+using System.Text.RegularExpressions;
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
 
-const string Usage = "dotnet eng/Build.cs native <rid> | pack [--from-ci] | check | test <rid>";
+const string Usage = "dotnet eng/Build.cs native <rid> | pack [--from-ci] | check | test <rid> | upgrade <version>";
 if (args is [] or ["--help"] or ["-h"])
 {
     Console.WriteLine(Usage);
@@ -18,6 +20,9 @@ try
 
     switch (args)
     {
+        case ["upgrade", var version]:
+            await Upgrade(version);
+            break;
         case ["native", var rid] when targets.Contains(rid):
             await BuildNative(rid);
             break;
@@ -54,17 +59,77 @@ catch (Exception ex)
 
 static string ArchiveName(string rid) => rid.StartsWith("win-") ? "sqlite3.lib" : "libsqlite3.a";
 
-static async Task BuildNative(string rid)
+static (string Version, string Year, string Hash) Source()
 {
-    const string Url = "https://sqlite.org/2026/sqlite-amalgamation-3540100.zip";
-    const string Sha256 = "0a9c8e34352dad46006aa82836d5383bff9dc6bc9ce5a60553c05aa30e6ad1f9";
-    string dir = Directory.CreateDirectory($"artifacts/native/{rid}").FullName;
+    var group = XDocument.Load("Sdcb.SQLite.Static.csproj").Root!.Element("PropertyGroup")!;
+    return (group.Element("Version")!.Value, group.Element("SQLiteYear")!.Value, group.Element("SQLiteSha256")!.Value);
+}
+
+static async Task<(byte[] Source, string Hash)> Download(string version, string year, string? pinnedHash)
+{
+    Version v = Version.Parse(version);
+    string name = $"sqlite-amalgamation-{v.Major}{v.Minor:D2}{v.Build:D2}00";
     using var client = new HttpClient();
-    byte[] data = await client.GetByteArrayAsync(Url);
-    if (Convert.ToHexStringLower(SHA256.HashData(data)) != Sha256)
+    byte[] data = await client.GetByteArrayAsync($"https://sqlite.org/{year}/{name}.zip");
+    string hash = Convert.ToHexStringLower(SHA256.HashData(data));
+    if (pinnedHash != null && hash != pinnedHash)
         throw new InvalidDataException("SQLite archive SHA-256 mismatch.");
     using var zip = new ZipArchive(new MemoryStream(data));
-    zip.GetEntry("sqlite-amalgamation-3540100/sqlite3.c")!.ExtractToFile(Path.Combine(dir, "sqlite3.c"), true);
+    using var input = zip.Entries.Single(e => e.FullName == $"{name}/sqlite3.c").Open();
+    using var source = new MemoryStream();
+    await input.CopyToAsync(source);
+    return (source.ToArray(), hash);
+}
+
+static async Task Upgrade(string version)
+{
+    if (!Regex.IsMatch(version, @"\A3\.(0|[1-9][0-9]?)\.(0|[1-9][0-9]?)\z"))
+        throw new ArgumentException("Expected a canonical SQLite version such as 3.54.1.");
+    var current = Source();
+    if (Version.Parse(version) < Version.Parse(current.Version))
+        throw new ArgumentException("Refusing to downgrade SQLite.");
+
+    // Release logs retain official source hashes after a version leaves download.html.
+    using var client = new HttpClient();
+    string log = await client.GetStringAsync($"https://sqlite.org/releaselog/{version.Replace('.', '_')}.html");
+    string year = Regex.Match(log, @"<title>SQLite Release " + Regex.Escape(version) + @" On ([0-9]{4})-").Groups[1].Value;
+    string expected = Regex.Match(log, @"SHA3-256 for sqlite3\.c:\s*([0-9a-f]{64})\b").Groups[1].Value;
+    if (year.Length != 4 || expected.Length != 64)
+        throw new InvalidDataException("Missing official SQLite release date or source hash.");
+    var download = await Download(version, year, null);
+    if (!SHA3_256.IsSupported)
+        throw new PlatformNotSupportedException("Run upgrade with SHA3-256 support (e.g. Linux with OpenSSL 3).");
+    string actual = Convert.ToHexStringLower(SHA3_256.HashData(download.Source));
+    if (expected != actual) throw new InvalidDataException("Official sqlite3.c SHA3-256 mismatch.");
+    if (version == current.Version && download.Hash != current.Hash)
+        throw new InvalidDataException("The archive changed for an already pinned version.");
+    Console.WriteLine($"Verified sqlite3.c SHA3-256 {actual}\nArchive SHA-256 {download.Hash}");
+
+    const string project = "Sdcb.SQLite.Static.csproj";
+    var edits = new Dictionary<string, string>();
+    void Replace(string file, string before, string after)
+    {
+        string text = edits.TryGetValue(file, out var pending) ? pending : File.ReadAllText(file);
+        if (!text.Contains(before)) throw new InvalidDataException($"Expected '{before}' in {file}.");
+        edits[file] = text.Replace(before, after);
+    }
+    Replace(project, $"<Version>{current.Version}</Version>", $"<Version>{version}</Version>");
+    Replace(project, $"<SQLiteYear>{current.Year}</SQLiteYear>", $"<SQLiteYear>{year}</SQLiteYear>");
+    Replace(project, $"<SQLiteSha256>{current.Hash}</SQLiteSha256>", $"<SQLiteSha256>{download.Hash}</SQLiteSha256>");
+    Replace("README.md", $"Link SQLite {current.Version} ", $"Link SQLite {version} ");
+    Replace("README.md", $"Include=\"Sdcb.SQLite.Static\" Version=\"{current.Version}\"",
+        $"Include=\"Sdcb.SQLite.Static\" Version=\"{version}\"");
+    foreach (var (file, text) in edits)
+        if (text != File.ReadAllText(file)) File.WriteAllText(file, text);
+    Console.WriteLine($"SQLite {version} verified. Review the diff before committing.");
+}
+
+static async Task BuildNative(string rid)
+{
+    var (version, year, hash) = Source();
+    string dir = Directory.CreateDirectory($"artifacts/native/{rid}").FullName;
+    var download = await Download(version, year, hash);
+    await File.WriteAllBytesAsync(Path.Combine(dir, "sqlite3.c"), download.Source);
 
     string[] defines = [
         "SQLITE_THREADSAFE=1", "SQLITE_ENABLE_FTS5", "SQLITE_ENABLE_RTREE",
@@ -151,6 +216,7 @@ static void CheckPackage(string[] targets)
 
 static void Test(string rid)
 {
+    string version = Source().Version;
     bool windows = rid.StartsWith("win-");
     bool musl = rid.Contains("musl");
     bool arm = rid.EndsWith("-arm");
@@ -161,7 +227,7 @@ static void Test(string rid)
     string key = Convert.ToHexStringLower(SHA256.HashData(package))[..16];
     string root = musl && !arm ? "/work" : Directory.GetCurrentDirectory();
     List<string> publish = ["publish", "tests", "-c", "Release", "-r", rid, "-o", output,
-        $"-p:RestorePackagesPath={root}/artifacts/packages/{key}"];
+        $"-p:SQLiteVersion={version}", $"-p:RestorePackagesPath={root}/artifacts/packages/{key}"];
     if (windows)
     {
         ConfigureMsvc(rid);
@@ -198,9 +264,9 @@ static void Test(string rid)
 
     if (rid == "linux-arm")
         Run("docker", "run", "--rm", "--platform", "linux/arm/v7", "-v",
-            Path.GetFullPath(output) + ":/app:ro", "debian:bookworm-slim", "/app/Smoke");
+            Path.GetFullPath(output) + ":/app:ro", "debian:bookworm-slim", "/app/Smoke", version);
     else
-        Run(app);
+        Run(app, version);
 }
 
 // Keep the SDK on its host architecture, even when targeting 32-bit Windows.

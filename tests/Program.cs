@@ -2,13 +2,14 @@ using Microsoft.Data.Sqlite;
 using SQLitePCL;
 using System.Runtime.InteropServices;
 
+string version = args.Single();
 raw.SetProvider(new SQLite3Provider_sqlite3());
 string db = Path.Combine(Path.GetTempPath(), $"sqlite-{Guid.NewGuid():N}.db");
 try
 {
     using (var c = Open())
     {
-        Check(c, "SELECT sqlite_version()", "3.54.1");
+        Check(c, "SELECT sqlite_version()", version);
         foreach (string feature in new[] { "FTS5", "RTREE", "COLUMN_METADATA", "DBSTAT_VTAB",
                                           "MATH_FUNCTIONS", "STAT4", "SESSION", "PREUPDATE_HOOK" })
             Check(c, $"SELECT sqlite_compileoption_used('ENABLE_{feature}')", 1L);
@@ -30,7 +31,7 @@ try
         Check(c, "SELECT id FROM boxes WHERE lo <= 3 AND hi >= 3", 1L);
         Check(c, "PRAGMA integrity_check", "ok");
     }
-    Console.WriteLine($"PASS {RuntimeInformation.RuntimeIdentifier} SQLite 3.54.1, flags, UDF, FTS5, RTree, reopen, integrity");
+    Console.WriteLine($"PASS {RuntimeInformation.RuntimeIdentifier} SQLite {version}, flags, UDF, FTS5, RTree, reopen, integrity");
 }
 finally { File.Delete(db); }
 

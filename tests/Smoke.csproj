@@ -8,7 +8,7 @@
     <RestoreConfigFile>$(MSBuildThisFileDirectory)NuGet.Config</RestoreConfigFile>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Sdcb.SQLite.Static" Version="[3.54.1]" />
+    <PackageReference Include="Sdcb.SQLite.Static" Version="[$(SQLiteVersion)]" />
     <PackageReference Include="Microsoft.Data.Sqlite.Core" Version="10.0.16" />
     <PackageReference Include="SQLitePCLRaw.provider.sqlite3" Version="3.0.5" />
   </ItemGroup>

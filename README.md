@@ -64,4 +64,8 @@ Replace `win-x64` with your target RID. The example makes a local package for th
 
 Linux ARM32 builds target an Ubuntu runner with Clang, Docker and QEMU binfmt. The test uses sudo to install ARM binutils and extract the target sysroot. See [the workflow](.github/workflows/build.yml) for runner setup.
 
+## Maintenance
+
+Use `dotnet eng/Build.cs upgrade <version>` to verify the official sqlite3.c SHA3-256 and refresh the version and archive pin. After the full main build passes, pushing the matching `vX.Y.Z` tag publishes that tested package to NuGet and GitHub Releases. See [release checks and recovery](RELEASING.md).
+
 Integration code is [MIT licensed](LICENSE). [SQLite is in the public domain](https://sqlite.org/copyright.html).
